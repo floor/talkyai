@@ -1,0 +1,4 @@
+node_modules/
+*.db
+*.sock
+.DS_Store

@@ -1,0 +1,10 @@
+{
+  "cliColdStartMs": 30,
+  "localSendAckMs": 50,
+  "hookNoUnreadMs": 20,
+  "hookWithUnreadMs": 20,
+  "notifiedMs": 1000,
+  "hubIdleRssMb": 40,
+  "sourceLinesMax": 2500,
+  "dependenciesMax": 0
+}
