@@ -5,6 +5,11 @@
   "hookWithUnreadMs": 20,
   "notifiedMs": 1000,
   "hubIdleRssMb": 40,
-  "sourceLinesMax": 2500,
-  "dependenciesMax": 0
+  "sourceLinesMax": 3600,
+  "dependenciesMax": 0,
+  "peerSendDeliveredMs": 300,
+  "peerIdleRssMb": 40,
+  "npmPackageKb": 200,
+  "promptHookReadMs": 5000,
+  "idleTimersMax": 0
 }

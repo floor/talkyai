@@ -1,64 +1,51 @@
+#!/usr/bin/env bun
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { runHub } from "./commands/hub.ts";
-import { runJoin } from "./commands/join.ts";
-import { runReceipts } from "./commands/receipts.ts";
-import { runSend } from "./commands/send.ts";
-import { runShow } from "./commands/show.ts";
-import { runUnread } from "./commands/unread.ts";
-import { runWait } from "./commands/wait.ts";
-import { runWho } from "./commands/who.ts";
+
+type Runner = (argv: string[]) => Promise<number>;
+const loaders: Record<string, () => Promise<Runner>> = {
+  hub: () => import("./commands/basic.ts").then((m) => m.runHub),
+  join: () => import("./commands/join.ts").then((m) => m.runJoin),
+  hook: () => import("./commands/hook.ts").then((m) => m.runHook),
+  leave: () => import("./commands/basic.ts").then((m) => m.runLeave),
+  send: () => import("./commands/send.ts").then((m) => m.runSend),
+  unread: () => import("./commands/basic.ts").then((m) => m.runUnread),
+  wait: () => import("./commands/wait.ts").then((m) => m.runWait),
+  history: () => import("./commands/basic.ts").then((m) => m.runHistory),
+  who: () => import("./commands/basic.ts").then((m) => m.runWho),
+  whoami: () => import("./commands/basic.ts").then((m) => m.runWhoami),
+  receipts: () => import("./commands/basic.ts").then((m) => m.runReceipts),
+  away: () => import("./commands/basic.ts").then((m) => (args) => m.runAway(args, false)),
+  back: () => import("./commands/basic.ts").then((m) => (args) => m.runAway(args, true)),
+  topic: () => import("./commands/basic.ts").then((m) => m.runTopic),
+  show: () => import("./commands/basic.ts").then((m) => m.runShow),
+  presence: () => import("./commands/basic.ts").then((m) => m.runPresence),
+  scan: () => import("./commands/scan.ts").then((m) => m.runScan),
+  install: () => import("./commands/install.ts").then((m) => m.runInstall),
+  uninstall: () => import("./commands/install.ts").then((m) => m.runUninstall),
+  peer: () => import("./commands/peer.ts").then((m) => m.runPeer),
+  link: () => import("./commands/link.ts").then((m) => m.runLink),
+  unlink: () => import("./commands/link.ts").then((m) => m.runUnlink),
+  links: () => import("./commands/link.ts").then((m) => m.runLinks),
+  detect: () => import("./commands/detect.ts").then((m) => m.runDetect),
+};
 
 async function main(): Promise<number> {
-  const argv = process.argv.slice(2);
-  const verb = argv[0];
-  const rest = argv.slice(1);
-
+  const [verb, ...args] = process.argv.slice(2);
   if (!verb || verb === "-h" || verb === "--help") {
-    console.log(
-      "Usage: talky <hub|join|send|unread|wait|who|receipts|show|presence> [args]",
-    );
+    console.log("Usage: talky <hub|join|hook|leave|send|unread|wait|history|who|whoami|receipts|away|back|topic|show|scan|install|uninstall|peer|link|unlink|links|presence|detect> [args]");
     return verb ? 0 : 1;
   }
-
-  switch (verb) {
-    case "hub":
-      return await runHub(rest);
-    case "join":
-      return await runJoin(rest);
-    case "send":
-      return await runSend(rest);
-    case "unread":
-      return await runUnread(rest);
-    case "wait":
-      return await runWait(rest);
-    case "who":
-      return await runWho(rest);
-    case "receipts":
-      return await runReceipts(rest);
-    case "show":
-      return await runShow(rest);
-    case "presence": {
-      const presenceCli = path.resolve(import.meta.dir, "presence/cli.ts");
-      if (!fs.existsSync(presenceCli)) {
-        console.error("presence command not yet available");
-        return 1;
-      }
-      const mod = (await import(presenceCli)) as {
-        run: (argv: string[]) => Promise<number>;
-      };
-      return await mod.run(rest);
-    }
-    default:
-      console.error(`Unknown verb: ${verb}`);
-      return 1;
+  if (verb === "-v" || verb === "--version") {
+    const version = (JSON.parse(fs.readFileSync(path.join(import.meta.dir, "../package.json"), "utf8")) as { version: string }).version;
+    console.log(`talky ${version}`);
+    return 0;
   }
+  const load = loaders[verb];
+  if (load) return (await load())(args);
+  console.error(`Unknown verb: ${verb}`);
+  return 1;
 }
 
-try {
-  const code = await main();
-  process.exit(code);
-} catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-}
+try { process.exit(await main()); }
+catch (err) { console.error(err instanceof Error ? err.message : String(err)); process.exit(1); }

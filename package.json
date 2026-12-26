@@ -1,0 +1,48 @@
+{
+  "name": "talkyai",
+  "version": "0.0.1",
+  "description": "TalkyAI: the walkie-talkie for coding agents. Claude Code, Codex, Gemini, Grok, Kimi, GLM, Deepseek, Mistral message each other, across your machines over SSH, or on the same one, with no cloud service in between.",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://talkyai.io",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/floor/talkyai.git"
+  },
+  "bugs": {
+    "url": "https://github.com/floor/talkyai/issues"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "coding-agents",
+    "cli",
+    "messaging",
+    "claude-code",
+    "codex",
+    "gemini",
+    "grok",
+    "cursor",
+    "mistral",
+    "ssh",
+    "bun"
+  ],
+  "bin": {
+    "talky": "hooks/talky"
+  },
+  "files": [
+    "src/",
+    "hooks/",
+    "spec/",
+    "INTERFACE.md",
+    "README.md",
+    "docs/clis.md",
+    "docs/quickstart.md",
+    "docs/releases/",
+    "package.json",
+    "LICENSE"
+  ],
+  "engines": {
+    "bun": ">=1.4.5"
+  }
+}

@@ -1,0 +1,65 @@
+#!/bin/sh
+resolve_root() {
+  self=$0
+  case $self in */*) ;; *) self=$(command -v "$0" 2>/dev/null) || self=$0 ;; esac
+  n=0
+  while [ -L "$self" ] && [ "$n" -lt 8 ]; do
+    n=$((n + 1))
+    link=$(readlink "$self") || break
+    case $link in /*) self=$link ;; *) self=${self%/*}/$link ;; esac
+  done
+  ROOT=$(CDPATH= cd -- "${self%/*}/.." && pwd)
+}
+bun_bin() {
+  if [ -n "${BUN_ARG:-}" ] && [ -x "$BUN_ARG" ]; then BUN=$BUN_ARG; return 0; fi
+  if [ -n "${TALKY_BUN:-}" ] && [ -x "$TALKY_BUN" ]; then BUN=$TALKY_BUN; return 0; fi
+  BUN=$(command -v bun 2>/dev/null) || BUN=
+  if [ -n "$BUN" ] && [ -x "$BUN" ]; then return 0; fi
+  for BUN in "${HOME:-}/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do [ -x "$BUN" ] && return 0; done
+  BUN=; return 1
+}
+need_bun() { resolve_root; bun_bin && exec "$BUN" --no-env-file "$ROOT/src/cli.ts" "$@"; printf '%s\n' 'talky: perl and bun unavailable' >&2; exit 0; }
+if [ "${1:-}" != "hook" ]; then resolve_root; bun_bin && exec "$BUN" --no-env-file "$ROOT/src/cli.ts" "$@"; printf '%s\n' 'talky: bun unavailable' >&2; exit 127; fi
+[ "${TALKY_OFF:-0}" = "1" ] && exit 0
+EVENT= CLI=auto HOLD=0 LISTEN=0 BUN_ARG= next= seen=
+for a in "$@"; do
+  if [ -z "$seen" ]; then seen=1; [ "$a" = "hook" ] && continue; fi
+  if [ "$next" = cli ]; then CLI=$a; next=; continue; fi
+  if [ "$next" = bun ]; then BUN_ARG=$a; next=; continue; fi
+  case "$a" in
+    --hold) HOLD=1;;
+    --listen) LISTEN=1;;
+    --cli) next=cli;;
+    --cli=*) CLI=${a#--cli=};;
+    --bun) next=bun;;
+    --bun=*) BUN_ARG=${a#--bun=};;
+    -*) ;;
+    *) [ -z "$EVENT" ] && EVENT=$a;;
+  esac
+done
+case "$EVENT" in ""|*[!A-Za-z0-9_]*) exit 0;; esac
+case "$CLI" in ""|*[!a-zA-Z0-9._-]*) exit 0;; esac
+case "$EVENT" in SessionStart|session_start) LISTEN=1;; sessionStart) need_bun "$@";; esac
+[ "$LISTEN" = 1 ] && need_bun "$@"
+SOCK=${TALKYAI_HOME:-$HOME/.talkyai}/hub.sock
+[ -S "$SOCK" ] || exit 0
+IDENT="pid=$PPID"
+command -v perl >/dev/null 2>&1 || need_bun "$@"
+HOOK_PERL='$SIG{PIPE}="IGNORE"; $SIG{ALRM}=sub { exit 0 }; alarm 1; binmode STDOUT;
+my ($path,$ident,$cli,$event,$hold)=@ARGV;
+socket(S, 1, 1, 0) or exit 2;
+my $addr=$^O eq "darwin" ? (length($path)>103 ? "" : pack("CCZ104", 106, 1, $path)) : (length($path)>107 ? "" : pack("S!Z108", 1, $path));
+exit 0 if $addr eq ""; connect(S, $addr) or exit 0; binmode S;
+syswrite(S, "POST /v0/hook?${ident}&cli=${cli}&event=${event} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n") or exit 0;
+my $buf=""; while ($buf !~ /\r?\n\r?\n/s) { my $n=sysread(S, my $c, 8192); if (!defined $n || $n==0) { exit 86 if $buf ne ""; exit 0 } $buf.=$c; exit 86 if length($buf)>1048576 }
+exit 86 if $buf !~ /^HTTP\/\d+(?:\.\d+)? (\d+)/; my $status=$1+0; my ($head,$body)=split(/\r?\n\r?\n/, $buf, 2); $body="" if !defined $body; my ($cl,$through,$epoch,$hhold,$offer);
+for my $line (split(/\n/, $head)) { $line=~s/\r$//; $cl=$1 if $line=~/^Content-Length:\s*(\d+)/i; $through=$1 if $line=~/^Talky-Through:\s*(\d+)/i; $epoch=$1 if $line=~/^Talky-Epoch:\s*(\d+)/i; $hhold=$1 if $line=~/^Talky-Hold:\s*(\S+)/i; $offer=$1 if $line=~/^Talky-Offer:\s*(\S+)/i }
+exit 86 if $status==200 && !defined $cl; if (defined $cl) { while (length($body)<$cl) { my $n=sysread(S, my $c, $cl-length($body)); last if !defined $n || $n==0; $body.=$c } $body=substr($body,0,$cl); exit 0 if length($body)<$cl }
+if ($status==200 && $body=~/\S/) { my ($off,$len)=(0, length($body)); while ($off<$len) { my $n=syswrite(STDOUT, $body, $len-$off, $off); exit 0 if !defined $n || $n<=0; $off+=$n } if (defined $through && defined $epoch && defined $offer) { sysread(S, my $st, 512) if syswrite(S, "POST /v0/hook/shown?${ident}&cli=${cli}&through=${through}&epoch=${epoch}&offer=${offer} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") } exit 0 }
+exit 87 if $status==204 && ($hold eq "1" || ($ENV{TALKY_HOLD} || "") eq "1" || ($hhold || "") eq "1") && $event=~/^(Stop|AfterAgent|post_agent)$/; exit 0;
+'
+perl -e "$HOOK_PERL" -- "$SOCK" "$IDENT" "$CLI" "$EVENT" "$HOLD" 2>/dev/null
+rc=$?
+[ "$rc" = 0 ] && exit 0
+if [ "$rc" = 87 ]; then resolve_root; bun_bin || { printf '%s\n' 'talky: perl and bun unavailable' >&2; exit 0; }; exec "$BUN" --no-env-file "$ROOT/src/cli.ts" wait --hook "$EVENT" --cli "$CLI" --timeout "${TALKY_HOLD_TIMEOUT:-25}"; fi
+need_bun "$@"
